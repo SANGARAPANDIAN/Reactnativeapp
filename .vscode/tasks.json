@@ -1,0 +1,11 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Debug Login Issue",
+			"type": "shell",
+			"command": "cd \"d:\\Amenity\\Mob_App\\RestaurantAppClean\" && node -e \"console.log('Testing if app can start...')\"",
+			"group": "build"
+		}
+	]
+}
