@@ -130,7 +130,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                   <View style={styles.iconContainer}>
                     <MaterialCommunityIcons
                       name="account-cog"
-                      size={40}
+                      size={32} // Reduced from 40
                       color={colors.primary}
                     />
                   </View>
@@ -162,7 +162,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                           ]}>
                             <MaterialCommunityIcons
                               name={type.icon}
-                              size={32}
+                              size={24} // Reduced from 32
                               color={isSelected ? type.color : colors.textSecondary}
                             />
                           </View>
@@ -187,7 +187,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                             {isSelected && (
                               <MaterialCommunityIcons
                                 name="check"
-                                size={18}
+                                size={16} // Reduced from 18
                                 color={colors.white}
                               />
                             )}
@@ -206,7 +206,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                   >
                     <MaterialCommunityIcons 
                       name="close" 
-                      size={20} 
+                      size={18} // Reduced from 20
                       color={colors.textSecondary} 
                       style={styles.buttonIcon}
                     />
@@ -236,7 +236,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                           <Animated.View style={{ transform: [{ rotate: spin }] }}>
                             <MaterialCommunityIcons 
                               name="loading" 
-                              size={20} 
+                              size={18} // Reduced from 20
                               color={colors.white} 
                               style={styles.buttonIcon}
                             />
@@ -247,7 +247,7 @@ const UserTypeSelector = ({ visible, onSave, onCancel, loading = false }) => {
                         <View style={styles.buttonContentContainer}>
                           <MaterialCommunityIcons 
                             name="check-bold" 
-                            size={20} 
+                            size={18} // Reduced from 20
                             color={colors.white} 
                             style={styles.buttonIcon}
                           />
@@ -272,55 +272,55 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.lg,
+    padding: spacing.md, // Reduced from spacing.lg
   },
   modalContainer: {
-    width: '100%',
-    maxWidth: 400,
+    width: '95%', // Increased from 100% to ensure margin
+    maxWidth: 350, // Reduced from 400
   },
   modalCard: {
-    borderRadius: borderRadius.xl,
+    borderRadius: borderRadius.lg, // Reduced from borderRadius.xl
     overflow: 'hidden',
   },
   cardGradient: {
-    padding: spacing.xl,
+    padding: spacing.lg, // Reduced from spacing.xl
   },
   headerContainer: {
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg, // Reduced from spacing.xl
   },
   iconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 60, // Reduced from 80
+    height: 60, // Reduced from 80
+    borderRadius: 30, // Reduced from 40
     backgroundColor: colors.primary + '15',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm, // Reduced from spacing.md
   },
   modalTitle: {
-    fontSize: fontSize.xxl,
+    fontSize: fontSize.xl, // Reduced from fontSize.xxl
     fontWeight: 'bold',
     color: colors.text,
     textAlign: 'center',
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs, // Reduced from spacing.sm
   },
   modalDescription: {
-    fontSize: fontSize.sm,
+    fontSize: fontSize.xs, // Reduced from fontSize.sm
     color: colors.textSecondary,
     textAlign: 'center',
-    lineHeight: fontSize.sm * 1.4,
-    paddingHorizontal: spacing.md,
+    lineHeight: fontSize.xs * 1.4, // Adjusted for new size
+    paddingHorizontal: spacing.sm, // Reduced from spacing.md
   },
   optionsContainer: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg, // Reduced from spacing.xl
   },
   optionCard: {
     backgroundColor: colors.white,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-    borderWidth: 2,
+    borderRadius: borderRadius.md, // Reduced from borderRadius.lg
+    padding: spacing.md, // Reduced from spacing.lg
+    marginBottom: spacing.sm, // Reduced from spacing.md
+    borderWidth: 1.5, // Reduced from 2
     borderColor: colors.border,
     elevation: 2,
     shadowColor: colors.shadow,
@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
     },
     shadowOpacity: 0.08,
     shadowRadius: 3.84,
-    minHeight: 85, // Ensure consistent height
+    minHeight: 70, // Reduced from 85
     justifyContent: 'center',
   },
   selectedOptionCard: {
@@ -344,42 +344,42 @@ const styles = StyleSheet.create({
   optionContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 60,
+    minHeight: 48, // Reduced from 60
   },
   iconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 48, // Reduced from 60
+    height: 48, // Reduced from 60
+    borderRadius: 24, // Reduced from 30
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: spacing.md,
-    borderWidth: 2,
+    marginRight: spacing.sm, // Reduced from spacing.md
+    borderWidth: 1.5, // Reduced from 2
     borderColor: 'transparent',
   },
   optionTextContainer: {
     flex: 1,
-    marginRight: spacing.md,
+    marginRight: spacing.sm, // Reduced from spacing.md
     justifyContent: 'center',
-    minHeight: 48,
+    minHeight: 40, // Reduced from 48
   },
   optionTitle: {
-    fontSize: fontSize.lg,
+    fontSize: fontSize.md, // Reduced from fontSize.lg
     color: colors.text,
     fontWeight: '700',
-    marginBottom: 4,
-    letterSpacing: 0.5,
+    marginBottom: 2, // Reduced from 4
+    letterSpacing: 0.3, // Reduced from 0.5
   },
   optionDescription: {
-    fontSize: fontSize.sm,
+    fontSize: fontSize.xs, // Reduced from fontSize.sm
     color: colors.textSecondary,
-    lineHeight: fontSize.sm * 1.4,
+    lineHeight: fontSize.xs * 1.3, // Adjusted for new size
     fontWeight: '400',
   },
   checkContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
+    width: 24, // Reduced from 28
+    height: 24, // Reduced from 28
+    borderRadius: 12, // Reduced from 14
+    borderWidth: 1.5, // Reduced from 2
     borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
@@ -401,13 +401,13 @@ const styles = StyleSheet.create({
   },
   buttonContainer: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.md,
+    gap: spacing.sm, // Reduced from spacing.md
+    marginTop: spacing.sm, // Reduced from spacing.md
   },
   actionButton: {
     flex: 1,
-    height: 56,
-    borderRadius: borderRadius.lg,
+    height: 48, // Reduced from 56
+    borderRadius: borderRadius.md, // Reduced from borderRadius.lg
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 2,
@@ -436,7 +436,7 @@ const styles = StyleSheet.create({
   continueButtonGradient: {
     width: '100%',
     height: '100%',
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.md, // Reduced from borderRadius.lg
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -450,12 +450,12 @@ const styles = StyleSheet.create({
   },
   cancelButtonText: {
     color: colors.textSecondary,
-    fontSize: fontSize.md,
+    fontSize: fontSize.sm, // Reduced from fontSize.md
     fontWeight: '600',
   },
   continueButtonText: {
     color: colors.white,
-    fontSize: fontSize.md,
+    fontSize: fontSize.sm, // Reduced from fontSize.md
     fontWeight: 'bold',
   },
   loadingContainer: {

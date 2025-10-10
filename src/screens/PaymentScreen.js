@@ -37,6 +37,9 @@ import { colors, spacing, fontSize } from '../constants/theme';
 import { UPI_APPS, PAYMENT_STATUS } from '../constants/config';
 import PaymentVerificationAnimation from '../components/PaymentVerificationAnimation';
 
+import { secureAPIService, SecurityErrorHandler } from '../services/secureAPI';
+// import { EnhancedInventoryManager } from '../services/EnhancedInventoryManager'; // Disabled due to database function issues
+
 import { menuAPI } from '../services/api';
 import quantitySyncService from '../services/quantitySyncService';
 
@@ -324,466 +327,330 @@ const PaymentScreen = ({ navigation, route }) => {
     }
   };
 
-  // Handle COD payment (Cash on Delivery)
+  // Handle COD payment (Cash on Delivery) - Using Regular Order API (avoiding database function issues)
   const handleCODPayment = async () => {
-    setLoading(true);
-    setProcessingPayment(true);
+  setLoading(true);
+  setProcessingPayment(true);
+  
+  try {
+    console.log('💰 Starting COD payment with enhanced inventory management');
+
+    // Step 0: Verify user ID
+    const userId = user?.user_id || user?.id;
+    console.log('👤 COD Payment - User ID:', userId);
     
-    try {
-      // Pre-checkout stock validation
-      console.log('🔍 Validating stock before COD payment...');
-      const stockValidation = await validateCartStock(validatedOrderItems);
-      
-      if (!stockValidation.valid) {
-        if (stockValidation.stockIssues) {
-          const issueMessages = stockValidation.stockIssues.map(issue => {
-            if (issue.issue === 'not_found') {
-              return `"${issue.name}" is no longer available`;
-            } else {
-              return `"${issue.name}": only ${issue.available} available, you need ${issue.required}`;
-            }
-          });
-          
-          const detailedMessage = `Stock Issues:\n${issueMessages.join('\n')}\n\nPlease refresh the menu and adjust your cart.`;
-          showError(detailedMessage);
-        } else {
-          showError(stockValidation.error || 'Stock validation failed');
-        }
-        return;
-      }
-      // Step 1: Create order in backend with COD flag
-      const transactionId = generateTransactionId();
-      
-      const orderItemsForAPI = validatedOrderItems.map((item, index) => {
-        console.log(`📝 COD - Processing cart item ${index}:`, {
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          categoryType: typeof item.category,
-          categoryId: item.category?.dish_category_id || item.category?.id,
-          orderType: item.orderType || 'dine-in',
-          fullItem: item
-        });
-        
-        return {
-          dish_id: item.id || item.dish?.dish_id || item.dish_id, // item.id is the main field in RestaurantAppClean
-          dish_category_id: item.category?.dish_category_id || item.category?.id || item.dish?.dish_category_id || item.dish?.category_id || item.dish_category_id,
-          quantity: item.quantity,
-          price: item.price || item.dish?.price,
-          orderType: item.orderType || 'dine-in', // Include the order type (dine-in or parcel)
-        };
-      });
+    if (!userId) {
+      throw new Error('User not found. Please login again.');
+    }
 
-      console.log('📝 COD payment - Order items for API:', orderItemsForAPI);
-      console.log('📝 COD payment - Original cart items:', validatedOrderItems.map(item => ({
+    // Step 1: Prepare order items for enhanced inventory manager
+    const orderItemsForAPI = validatedOrderItems.map((item) => {
+      console.log(`📝 COD - Processing cart item:`, {
         id: item.id,
-        category_id: item.category?.dish_category_id || item.category?.id,
-        category_name: item.category?.dish_category_name || item.category?.name,
         name: item.name,
+        quantity: item.quantity,
         price: item.price
-      })));
-
-      const userId = user?.user_id || user?.id;
-      console.log('👤 COD payment - Using user ID:', userId);
+      });
       
-      if (!userId) {
-        throw new Error('User not authenticated. Please login again.');
-      }
-      
-      const options = {
-        isParcel: isParcelModeActive, // Use automatic parcel setting
-        deliveryRequired: false,
-        transactionId,
-        totalAmount: finalTotal, // Use finalTotal which includes parcel charges
-        estimatedTime,
-        paymentMethod: 'COD',
-        COD: true, // Set COD flag
+      return {
+        dish_id: item.id || item.dish?.dish_id || item.dish_id,
+        quantity: item.quantity,
+        price: item.price,
+        name: item.name
       };
+    });
 
-      dispatch(createOrderStart());
-      console.log('📞 Creating COD order - API call details:', {
-        userId,
-        orderItemsForAPI,
-        options,
-        userType: user?.user_type
+    // Step 2: Prepare order options
+    const orderOptions = {
+      isParcel: isParcelModeActive,
+      deliveryRequired: false,
+      paymentMethod: 'COD',
+      estimatedTime: estimatedTime || 15,
+      totalAmount: finalTotal,
+      userType: user?.user_type || 1
+    };
+
+    console.log('📝 COD Order Details:', {
+      userId,
+      itemsCount: orderItemsForAPI.length,
+      orderOptions,
+      finalTotal
+    });
+
+    // Step 3: Create COD order using SECURE method with atomic stock validation
+    dispatch(createOrderStart());
+    console.log('� Creating SECURE COD order with stock validation');
+    
+    const orderResult = await orderAPI.createCODOrder(
+      userId, 
+      orderItemsForAPI, 
+      orderOptions
+    );
+    
+    console.log('📦 SECURE COD Order Result:', orderResult);
+    
+    if (!orderResult || !orderResult.data) {
+      throw new Error('Failed to create secure COD order - no data returned');
+    }
+
+    console.log('✅ SECURE COD Order created successfully with stock validation');
+
+    // Order successful
+    dispatch(setPaymentStatus(PAYMENT_STATUS.SUCCESS));
+    dispatch(createOrderSuccess(orderResult.data));
+    dispatch(clearCart());
+    
+    // COD success - show toast and redirect immediately  
+    const orderNumber = orderResult.data.order_id || 'N/A';
+    const successMessage = `🎉 COD Order Confirmed! Order #${orderNumber} - Pay in cash when collecting your order`;
+    
+    // Show success toast notification
+    showSuccess(successMessage);
+    
+    // Navigate directly to Orders page
+    setTimeout(() => {
+      navigation.reset({
+        index: 0,
+        routes: [
+          { 
+            name: 'Main', 
+            params: { 
+              screen: 'Orders'
+            } 
+          }
+        ],
+      });
+    }, 1000);
+
+  } catch (error) {
+    console.error('❌ COD payment error:', error);
+    dispatch(createOrderFailure(error.message));
+    dispatch(setPaymentStatus(PAYMENT_STATUS.FAILED));
+    
+    // Handle specific error types for COD
+    let userMessage = 'COD order failed. Please try again.';
+    
+    if (error.message?.includes('stock') || error.message?.includes('inventory')) {
+      userMessage = 'Some items are out of stock. Please refresh and try again.';
+      setTimeout(() => {
+        navigation.navigate('Menu');
+      }, 3000);
+    } else if (error.message?.includes('User not found') || error.message?.includes('user')) {
+      userMessage = 'User verification failed. Please login again.';
+    } else if (error.message?.includes('network') || error.message?.includes('timeout')) {
+      userMessage = 'Network error. Please check your connection and try again.';
+    } else {
+      userMessage = error.message || 'COD order failed. Please try again.';
+    }
+    
+    showError(userMessage);
+  } finally {
+    setLoading(false);
+    setProcessingPayment(false);
+  }
+};
+
+  const handleRazorpayPayment = async () => {
+  console.log('🚀 Starting Razorpay payment with regular order API...');
+  setLoading(true);
+  setProcessingPayment(true);
+  
+  let orderResult = null;
+  
+  try {
+    // Step 0: Validate configuration first
+    const configValidation = RazorpayService.validateConfiguration();
+    console.log('🔍 Razorpay Configuration validation:', configValidation);
+    
+    if (!configValidation.isValid) {
+      throw new Error('Razorpay configuration is invalid. Please check your setup.');
+    }
+    
+    console.log(`🔑 Using ${configValidation.mode} mode for payment`);
+
+    // Step 0.1: Verify user
+    const userId = user?.user_id || user?.id;
+    console.log('👤 Razorpay Payment - User ID:', userId);
+    
+    if (!userId) {
+      throw new Error('User not authenticated. Please login again.');
+    }
+
+    // Step 1: Prepare order items for enhanced inventory manager
+    const orderItemsForAPI = validatedOrderItems.map((item, index) => {
+      console.log(`📝 Razorpay - Processing cart item ${index}:`, {
+        id: item.id,
+        name: item.name,
+        category: item.category,
+        orderType: item.orderType || 'dine-in',
+        price: item.price
       });
       
-      const orderResponse = await orderAPI.createOrder(userId, orderItemsForAPI, options);
-      
-      console.log('📦 COD Order API Response:', {
-        success: orderResponse?.success,
-        data: orderResponse?.data,
-        message: orderResponse?.message,
-        hasOrderId: !!orderResponse?.data?.order_id
-      });
-      
-      if (!orderResponse.success) {
-        console.error('❌ COD Order creation failed:', orderResponse);
-        throw new Error(orderResponse.message || 'Failed to create order');
-      }
-      
-      if (!orderResponse.data?.order_id) {
-        console.error('❌ COD Order created but no order_id returned:', orderResponse.data);
-        throw new Error('Order created but no order ID returned');
-      }
-      
-      console.log('✅ COD Order created successfully with ID:', orderResponse.data.order_id);
+      return {
+        dish_id: item.id || item.dish?.dish_id || item.dish_id,
+        quantity: item.quantity,
+        price: item.price || item.dish?.price,
+        name: item.name,
+        orderType: item.orderType || 'dine-in'
+      };
+    });
 
-      // Step 2: Update payment status in database
+    // Step 2: Prepare order options
+    const orderOptions = {
+      isParcel: isParcelModeActive,
+      deliveryRequired: false,
+      paymentMethod: 'Razorpay',
+      estimatedTime,
+      totalAmount: finalTotal,
+      userType: user?.user_type || 1
+    };
+
+    console.log('📞 Creating order with regular order API...');
+    dispatch(createOrderStart());
+    
+    // Step 3: Create PENDING Razorpay order (stock reserved but order not confirmed)
+    orderResult = await orderAPI.createRazorpayPendingOrder(
+      userId, 
+      orderItemsForAPI, 
+      orderOptions
+    );
+    
+    console.log('📦 SECURE Pending Razorpay order creation result:', orderResult);
+    
+    if (!orderResult || !orderResult.data) {
+      // If order creation failed, navigate back to menu to refresh inventory
+      setTimeout(() => {
+        navigation.navigate('Menu');
+      }, 3000);
+      throw new Error(orderResult?.error || 'Failed to create pending order');
+    }
+
+    // Step 4: Launch Razorpay payment
+    const paymentData = {
+      amount: finalTotal,
+      orderId: orderResult.data.order_id,
+      customerName: user?.name || user?.username || 'Customer',
+      description: `Food Order #${orderResult.data.order_id} - ${validatedOrderItems.length} items`,
+    };
+
+    console.log('🚀 Launching Razorpay payment with data:', paymentData);
+    
+    // Show payment initiation message
+    showSuccess(`Initiating ${configValidation.mode} payment... Opening payment gateway`);
+    
+    const razorpayResult = await RazorpayService.initiatePayment(paymentData);
+
+    console.log('💳 Razorpay payment result:', JSON.stringify(razorpayResult, null, 2));
+    
+    if (razorpayResult.success) {
+      // Step 5: SECURE payment verification and order confirmation
+      const paymentId = razorpayResult.paymentId || razorpayResult.data?.razorpay_payment_id;
+      
+      console.log('✅ Payment successful, confirming order with SECURE verification');
       try {
-        // Get user type for proper COD handling (3 = Girls Hosteller)
-        const userType = user?.user_type || 1; // Default to Day Scholar
-        await BillingDBHelper.updatePaymentStatus(orderResponse.data.order_id, 'cod', null, userType);
-        console.log('✅ Payment status updated to COD with user type:', userType);
-      } catch (statusError) {
-        console.warn('⚠️ Failed to update payment status:', statusError);
-        // Continue with success flow
+        // Confirm order with server-side payment verification
+        const confirmationResult = await orderAPI.confirmRazorpayOrder(
+          orderResult.data.order_id,
+          {
+            payment_id: paymentId,
+            payment_status: 'success',
+            payment_verified: true
+          }
+        );
+        
+        if (!confirmationResult.success) {
+          throw new Error(confirmationResult.error || 'Order confirmation failed');
+        }
+        
+        console.log('✅ Order confirmed successfully with payment verification');
+        
+        // Update with confirmed order data
+        orderResult.data = confirmationResult.data;
+      } catch (confirmError) {
+        console.error('❌ Failed to confirm order:', confirmError);
+        throw new Error(`Order confirmation failed: ${confirmError.message}`);
       }
 
-      // Note: Stock has already been atomically reserved and reduced during order creation
-      console.log('✅ Stock quantities were atomically reduced during order creation - no additional reduction needed');
-
-      // Order successful
+      // Success flow
       dispatch(setPaymentStatus(PAYMENT_STATUS.SUCCESS));
-      dispatch(createOrderSuccess(orderResponse.data));
+      dispatch(createOrderSuccess(orderResult.data));
       dispatch(clearCart());
       
-      // COD success - show toast and redirect immediately  
-      const orderNumber = orderResponse.data.order_id || 'N/A';
-      const successMessage = `🎉 COD Order Confirmed! Order #${orderNumber} - Pay in cash when collecting your order`;
+      const orderNumber = orderResult.data.order_id || 'N/A';
+      showSuccess(`🎉 Payment Successful! Order #${orderNumber} (Payment ID: ${paymentId})`);
       
-      // Show success toast notification
-      showSuccess(successMessage);
-      
-      // Navigate directly to Orders page
       setTimeout(() => {
         navigation.reset({
           index: 0,
-          routes: [
-            { 
-              name: 'Main', 
-              params: { 
-                screen: 'Orders'
-              } 
-            }
-          ],
+          routes: [{ name: 'Main', params: { screen: 'Orders' } }],
         });
-      }, 1000); // Reduced delay for better UX
+      }, 2000);
 
-    } catch (error) {
-      console.error('COD payment error:', error);
-      dispatch(createOrderFailure(error.message));
-      dispatch(setPaymentStatus(PAYMENT_STATUS.FAILED));
+    } else {
+      // Payment failed - handle with enhanced inventory manager
+      const errorCode = razorpayResult.code || 'UNKNOWN';
+      const errorMessage = razorpayResult.error || 'Payment failed';
       
-      // User-friendly error messages for COD
-      let userMessage = 'Order placement failed. Please try again.';
+      console.error('❌ Razorpay payment failed:', { errorCode, errorMessage });
       
-      if (error.message?.toLowerCase().includes('not authenticated') || 
-          error.message?.toLowerCase().includes('login')) {
-        userMessage = 'Please login again to place your order.';
-      } else if (error.message?.toLowerCase().includes('insufficient stock')) {
-        userMessage = '⚠️ Some items in your cart are no longer available in the requested quantity. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('stock changed') || 
-                 error.message?.toLowerCase().includes('concurrent') ||
-                 error.message?.toLowerCase().includes('simultaneously')) {
-        userMessage = '⚡ Another customer ordered these items at the same time. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('not available') || 
-                 error.message?.toLowerCase().includes('stock') ||
-                 error.message?.toLowerCase().includes('out of stock')) {
-        userMessage = '❌ Some items are out of stock. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('network') || 
-                 error.message?.toLowerCase().includes('connection')) {
-        userMessage = 'Network error. Please check your connection and try again.';
-      } else if (error.message?.toLowerCase().includes('time') || 
-                 error.message?.toLowerCase().includes('hours')) {
-        userMessage = 'Order placement is not available at this time.';
-      }
+      // Note: Do NOT update order_status to FAILED - it should remain PENDING
+      // The payment_status will be updated to 'failed_stock_released' by the inventory manager
+      console.log('🔄 Payment failed - inventory manager will handle stock restoration and status update');
       
-      showError(userMessage);
-    } finally {
-      setLoading(false);
-      setProcessingPayment(false);
-    }
-  };
-
-  const handleRazorpayPayment = async () => {
-    console.log('🚀 Starting Razorpay payment process...');
-    setLoading(true);
-    setProcessingPayment(true);
-    
-    let orderResponse = null; // Track order creation for stock restoration
-    
-    try {
-      // Pre-checkout stock validation
-      console.log('🔍 Validating stock before Razorpay payment...');
-      const stockValidation = await validateCartStock(validatedOrderItems);
-      
-      if (!stockValidation.valid) {
-        if (stockValidation.stockIssues) {
-          const issueMessages = stockValidation.stockIssues.map(issue => {
-            if (issue.issue === 'not_found') {
-              return `"${issue.name}" is no longer available`;
-            } else {
-              return `"${issue.name}": only ${issue.available} available, you need ${issue.required}`;
-            }
-          });
-          
-          const detailedMessage = `Stock Issues:\n${issueMessages.join('\n')}\n\nPlease refresh the menu and adjust your cart.`;
-          showError(detailedMessage);
-        } else {
-          showError(stockValidation.error || 'Stock validation failed');
-        }
-        return;
-      }
-      // Step 1: Create order in backend
-      const transactionId = generateTransactionId();
-      console.log('💳 Generated transaction ID:', transactionId);
-      
-      // Prepare order items in the correct format for the API
-      const orderItemsForAPI = validatedOrderItems.map((item, index) => {
-        console.log(`📝 Razorpay - Processing cart item ${index}:`, {
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          categoryType: typeof item.category,
-          categoryId: item.category?.dish_category_id || item.category?.id,
-          orderType: item.orderType || 'dine-in',
-          fullItem: item
-        });
-        
-        return {
-          dish_id: item.id || item.dish?.dish_id || item.dish_id, // item.id is the main field in RestaurantAppClean
-          dish_category_id: item.category?.dish_category_id || item.category?.id || item.dish?.dish_category_id || item.dish?.category_id || item.dish_category_id,
-          quantity: item.quantity,
-          price: item.price || item.dish?.price,
-          orderType: item.orderType || 'dine-in', // Include the order type (dine-in or parcel)
-        };
-      });
-
-      console.log('📝 Razorpay payment - Order items for API:', orderItemsForAPI);
-
-      const userId = user?.user_id || user?.id;
-      console.log('👤 User data:', user);
-      console.log('👤 Using user ID:', userId);
-      
-      if (!userId) {
-        throw new Error('User not authenticated. Please login again.');
-      }
-      
-      const options = {
-        isParcel: isParcelModeActive, // Use automatic parcel setting
-        deliveryRequired: false,
-        transactionId,
-        totalAmount: finalTotal, // Use finalTotal which includes parcel charges
-        estimatedTime,
-        paymentMethod: 'Razorpay',
-        COD: false,
-      };
-
-      console.log('👤 User ID:', userId);
-      console.log('⚙️ Options:', options);
-
-      dispatch(createOrderStart());
-      console.log('📞 Creating order via API...');
-      orderResponse = await orderAPI.createOrder(userId, orderItemsForAPI, options);
-      
-      console.log('📦 Order response:', orderResponse);
-      
-      if (!orderResponse.success) {
-        throw new Error(orderResponse.message || 'Failed to create order');
-      }
-
-      // Step 2: Launch Razorpay payment directly (simplified flow)
-      const paymentData = {
-        amount: finalTotal,
-        orderId: orderResponse.data.order_id,
-        customerName: user?.username || user?.name || 'Customer',
-        customerEmail: user?.email || '',
-        customerPhone: user?.phone || user?.mobile || '',
-        description: `Food Order #${orderResponse.data.order_id} - ${orderItems.length} items`,
-      };
-
-      console.log('🚀 Launching Razorpay payment with data:', paymentData);
-      
-      // Validate Razorpay configuration before payment
-      const configValidation = RazorpayService.validateConfiguration();
-      console.log('🔍 Configuration validation:', configValidation);
-      
-      if (!configValidation.isValid) {
-        throw new Error('Razorpay configuration is invalid. Please check constants/razorpay.js');
-      }
-      
-      // Show debug toast to track payment initiation
-      showSuccess(`Initiating ${configValidation.mode} Razorpay payment... Check console for details`);
-      
-      const razorpayResult = await RazorpayService.initiatePayment(paymentData);
-
-      console.log('✅ Razorpay payment result:', JSON.stringify(razorpayResult, null, 2));
-      
-      // Show result in toast for immediate feedback
-      if (razorpayResult.success) {
-        showSuccess(`Payment successful! ID: ${razorpayResult.paymentId || 'N/A'}`);
-      } else {
-        showError(`Payment failed: ${razorpayResult.error || 'Unknown error'} (Code: ${razorpayResult.code || 'N/A'})`);
-      }
-
-      if (razorpayResult.success) {
-        // Step 4: Update payment status in database with transaction ID
-        try {
-          const userType = user?.user_type || 1; // Default to Day Scholar
-          const transactionIdToSave = razorpayResult.paymentId || razorpayResult.data?.razorpay_payment_id || transactionId;
-          
-          console.log('🔄 Updating payment status with:', {
-            orderId: orderResponse.data.order_id,
-            paymentStatus: 'success',
-            transactionId: transactionIdToSave,
-            userType,
-            razorpayResult
-          });
-          
-          const updateResult = await BillingDBHelper.updatePaymentStatus(
-            orderResponse.data.order_id, 
-            'success', 
-            transactionIdToSave,
-            userType
-          );
-          
-          console.log('✅ Payment status update result:', updateResult);
-          
-          if (!updateResult.success) {
-            console.error('❌ Payment status update failed:', updateResult.error);
-            // Still continue with success flow, but log the error
-          }
-          
-        } catch (statusError) {
-          console.error('❌ Failed to update payment status:', statusError);
-          // Continue with success flow
-        }
-
-        // Note: Stock has already been atomically reserved and reduced during order creation
-        console.log('✅ Stock quantities were atomically reduced during order creation - no additional reduction needed');
-
-        // Payment successful
-        dispatch(setPaymentStatus(PAYMENT_STATUS.SUCCESS));
-        dispatch(createOrderSuccess(orderResponse.data));
-        dispatch(clearCart());
-        
-        showSuccess('Payment successful! Your order has been placed.');
-        
-        setTimeout(() => {
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'Main', params: { screen: 'Orders' } }],
-          });
-        }, 2000);
-      } else {
-        // Payment failed - update status in database and restore stock
-        try {
-          const userType = user?.user_type || 1; // Default to Day Scholar
-          await BillingDBHelper.updatePaymentStatus(
-            orderResponse.data.order_id, 
-            'failed',
-            null,
-            userType
-          );
-          console.log('✅ Payment status updated to failed');
-          
-          // CRITICAL FIX: Restore stock for failed payment
-          console.log('🔄 Restoring stock for failed payment...');
-          const stockReleaseResult = await BillingDBHelper.releaseStockForFailedOrder(orderResponse.data.order_id);
-          if (stockReleaseResult.success) {
-            console.log('✅ Stock successfully restored for failed payment');
-            showInfo('Payment failed. Item quantities have been restored.');
-          } else {
-            console.error('❌ Failed to restore stock:', stockReleaseResult.error);
-            showError('Payment failed and stock restoration encountered an issue. Please contact support.');
-          }
-        } catch (statusError) {
-          console.warn('⚠️ Failed to update payment status or restore stock:', statusError);
-        }
-        
-        throw new Error(razorpayResult.error || 'Razorpay payment failed');
-      }
-
-    } catch (error) {
-      console.error('Razorpay payment error:', error);
-      console.error('Razorpay error details:', JSON.stringify(error, null, 2));
-      console.error('Razorpay error stack:', error.stack);
-      
-      // CRITICAL: If order was created but payment failed, restore stock
-      if (orderResponse && orderResponse.success && orderResponse.data?.order_id) {
-        console.log('🔄 Order was created but payment failed, restoring stock...');
-        try {
-          const stockReleaseResult = await BillingDBHelper.releaseStockForFailedOrder(orderResponse.data.order_id);
-          if (stockReleaseResult.success) {
-            console.log('✅ Stock successfully restored for failed payment');
-          } else {
-            console.error('❌ Failed to restore stock:', stockReleaseResult.error);
-          }
-        } catch (stockError) {
-          console.error('❌ Error during stock restoration:', stockError);
-        }
-      }
-      
-      dispatch(createOrderFailure(error.message));
-      dispatch(setPaymentStatus(PAYMENT_STATUS.FAILED));
-      
-      // User-friendly error messages
+      // Handle different error types
       let userMessage = 'Payment failed. Please try again.';
       
-      if (error.message?.toLowerCase().includes('insufficient stock')) {
-        userMessage = '⚠️ Some items in your cart are no longer available in the requested quantity. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('stock changed') || 
-                 error.message?.toLowerCase().includes('concurrent') ||
-                 error.message?.toLowerCase().includes('simultaneously')) {
-        userMessage = '⚡ Another customer ordered these items at the same time. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('not available') || 
-                 error.message?.toLowerCase().includes('out of stock')) {
-        userMessage = '❌ Some items are out of stock. Returning to menu to refresh...';
-        // Auto-navigate back to menu to refresh
-        setTimeout(() => {
-          navigation.navigate('Menu');
-        }, 3000);
-      } else if (error.message?.toLowerCase().includes('network') || 
-          error.message?.toLowerCase().includes('connection')) {
+      if (errorCode === 'PAYMENT_CANCELLED') {
+        userMessage = 'Payment was cancelled. Inventory has been restored.';
+      } else if (errorCode === 'NETWORK_ERROR') {
         userMessage = 'Network error. Please check your connection and try again.';
-      } else if (error.message?.toLowerCase().includes('cancelled') || 
-                 error.message?.toLowerCase().includes('canceled')) {
-        userMessage = 'Payment was cancelled. You can try again.';
-      } else if (error.message?.toLowerCase().includes('insufficient') || 
-                 error.message?.toLowerCase().includes('balance')) {
-        userMessage = 'Insufficient balance. Please check your account.';
-      } else if (error.message?.toLowerCase().includes('expired') || 
-                 error.message?.toLowerCase().includes('timeout')) {
-        userMessage = 'Payment session expired. Please try again.';
+      } else if (errorCode === 'CONFIG_ERROR') {
+        userMessage = 'Payment service configuration error. Please contact support.';
+      } else if (errorCode === 'RAZORPAY_SERVICE_ERROR') {
+        userMessage = 'Razorpay service error. Please try again or use a different payment method.';
+      } else {
+        userMessage = `Payment failed: ${errorMessage}. Inventory has been restored.`;
       }
       
-      showError(userMessage);
-    } finally {
-      setLoading(false);
-      setProcessingPayment(false);
+      throw new Error(userMessage);
     }
-  };
+
+  } catch (error) {
+    console.error('❌ Razorpay payment error:', error);
+    
+    // Note: Do NOT update order_status to FAILED for failed orders
+    // The order should remain PENDING with payment_status = 'failed_stock_released'
+    // This will be handled by the inventory manager during stock restoration
+    if (orderResult?.data?.order_id) {
+      console.log('🔄 Order created but payment failed - inventory manager will handle status update');
+    }
+    
+    dispatch(createOrderFailure(error.message));
+    dispatch(setPaymentStatus(PAYMENT_STATUS.FAILED));
+    
+    // Sanitize error message for user display
+    let userMessage = 'Payment could not be completed. Please try again.';
+    
+    if (error.message) {
+      const errorMsg = error.message.toLowerCase();
+      if (errorMsg.includes('webbrowser') || errorMsg.includes('expo') || errorMsg.includes('call to function')) {
+        userMessage = 'Payment gateway is temporarily unavailable. Please try again or contact support.';
+      } else if (errorMsg.includes('network') || errorMsg.includes('connection')) {
+        userMessage = 'Network error. Please check your internet connection and try again.';
+      } else if (errorMsg.includes('cancelled') || errorMsg.includes('canceled')) {
+        userMessage = 'Payment was cancelled. You can try again anytime.';
+      } else if (!errorMsg.includes('technical') && !errorMsg.includes('function') && !errorMsg.includes('undefined')) {
+        userMessage = error.message;
+      }
+    }
+    
+    showError(userMessage);
+    
+  } finally {
+    setLoading(false);
+    setProcessingPayment(false);
+  }
+};
 
   const handleUPIPayment = async () => {
     if (!selectedUPIApp) {

@@ -114,7 +114,7 @@ const FailedOrdersScreen = ({ navigation }) => {
             </Text>
             {order.user && (
               <Text style={styles.detailText}>
-                Customer: {order.user.username} ({order.user.email})
+                Customer: {order.user.username}
               </Text>
             )}
           </View>

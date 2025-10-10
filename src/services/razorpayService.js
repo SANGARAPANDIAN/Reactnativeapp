@@ -34,8 +34,6 @@ export class RazorpayService {
       amount, // Amount in rupees
       orderId,
       customerName = 'Customer',
-      customerEmail = '',
-      customerPhone = '',
       description = 'Food Order Payment',
     } = paymentData;
 
@@ -43,17 +41,31 @@ export class RazorpayService {
       hasRazorpayCheckout: !!RazorpayCheckout,
       platform: Platform.OS,
       amount,
-      orderId
+      orderId,
+      keyId: RAZORPAY_KEY_ID,
+      isTestMode: RAZORPAY_KEY_ID?.includes('test'),
+      buildType: 'APK_BUILD' // Indicating this is for APK builds, not Expo Go
     });
 
+    // Validate configuration first
+    const configValidation = this.validateConfiguration();
+    if (!configValidation.isValid) {
+      return {
+        success: false,
+        error: 'Razorpay configuration is invalid. Check RAZORPAY_KEY_ID, COMPANY_NAME, and CURRENCY.',
+        code: 'CONFIG_ERROR'
+      };
+    }
+
+    // For APK builds, native module should work properly
     // Try native first, fallback to web if it fails
     try {
       if (RazorpayCheckout && Platform.OS !== 'web') {
-        console.log('🚀 Attempting native Razorpay integration');
+        console.log('🚀 Attempting native Razorpay integration (APK build)');
         const nativeResult = await this.initiateNativePayment(paymentData);
         
         // If native payment fails due to SDK issues, fallback to web
-        if (!nativeResult.success && (nativeResult.code === 'SDK_ERROR' || nativeResult.code === 'PAYMENT_FAILED')) {
+        if (!nativeResult.success && (nativeResult.code === 'SDK_ERROR' || nativeResult.code === 'PAYMENT_FAILED' || nativeResult.code === 'RAZORPAY_SERVICE_ERROR')) {
           console.log('🌐 Native payment failed, falling back to web integration');
           return this.initiateWebPayment(paymentData);
         }
@@ -75,8 +87,6 @@ export class RazorpayService {
       amount,
       orderId,
       customerName = 'Customer',
-      customerEmail = '',
-      customerPhone = '',
       description = 'Food Order Payment',
     } = paymentData;
 
@@ -103,8 +113,6 @@ export class RazorpayService {
         amount: amountInPaise, // Convert to paise
         name: COMPANY_NAME,
         prefill: {
-          email: customerEmail,
-          contact: customerPhone,
           name: customerName
         },
         theme: {
@@ -119,7 +127,13 @@ export class RazorpayService {
       console.log('💰 Payment options:', JSON.stringify(options, null, 2));
 
       // For LIVE mode, ensure we have minimal required fields
-      console.log(`🔴 LIVE MODE: Initiating payment for ₹${amount} with key: ${RAZORPAY_KEY_ID.substring(0, 12)}...`);
+      if (RAZORPAY_KEY_ID.includes('live')) {
+        console.log(`🔴 LIVE MODE: Initiating payment for ₹${amount} with key: ${RAZORPAY_KEY_ID.substring(0, 12)}...`);
+        console.log('⚠️ WARNING: LIVE mode requires activated Razorpay account with KYC verification');
+      } else {
+        console.log(`🧪 TEST MODE: Initiating payment for ₹${amount} with key: ${RAZORPAY_KEY_ID.substring(0, 12)}...`);
+      }
+      
       console.log('💰 Payment options (simplified):', JSON.stringify(options, null, 2));
 
       // Open native Razorpay checkout with simplified options
@@ -192,8 +206,6 @@ export class RazorpayService {
       amount,
       orderId,
       customerName = 'Customer',
-      customerEmail = '',
-      customerPhone = '',
       description = 'Food Order Payment',
     } = paymentData;
 
@@ -297,9 +309,7 @@ export class RazorpayService {
                 description: '${description}',
                 order_id: '${orderId}',
                 prefill: {
-                  name: '${customerName}',
-                  email: '${customerEmail}',
-                  contact: '${customerPhone}'
+                  name: '${customerName}'
                 },
                 theme: {
                   color: '#FF6B35'
@@ -422,9 +432,24 @@ export class RazorpayService {
     } catch (error) {
       console.error('❌ Web payment error:', error);
       
+      // Convert technical errors to user-friendly messages
+      let userFriendlyMessage = 'Payment could not be processed at this time.';
+      
+      if (error.message && error.message.includes('WebBrowser')) {
+        userFriendlyMessage = 'Unable to open payment gateway. Please try again or use a different payment method.';
+      } else if (error.message && error.message.includes('openBrowserAsync')) {
+        userFriendlyMessage = 'Payment gateway is temporarily unavailable. Please try again later.';
+      } else if (error.message && error.message.includes('network')) {
+        userFriendlyMessage = 'Network error. Please check your internet connection and try again.';
+      } else if (error.description) {
+        userFriendlyMessage = error.description;
+      } else if (error.message && !error.message.includes('Expo') && !error.message.includes('Call to function')) {
+        userFriendlyMessage = error.message;
+      }
+      
       return {
         success: false,
-        error: error.description || error.message || 'Payment failed',
+        error: userFriendlyMessage,
         code: error.code,
         data: error,
       };

@@ -38,7 +38,7 @@ const AuthDebugPanel = ({ visible = true }) => {
       </Text>
       
       <Text style={{ color: 'white', fontSize: 12 }}>
-        User: {user?.email || 'None'}
+        User: {user?.username || 'None'}
       </Text>
       
       <Text style={{ color: 'white', fontSize: 12 }}>

@@ -83,7 +83,7 @@ function AppNavigator() {
     console.log('🧭 AppNavigator auth state:', {
       isAuthenticated,
       hasUser: !!user,
-      userEmail: user?.email,
+      username: user?.username,
       userId: user?.user_id
     });
   }, [isAuthenticated, user]);

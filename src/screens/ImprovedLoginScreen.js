@@ -143,9 +143,9 @@ const ImprovedLoginScreen = ({ navigation }) => {
       style={styles.container} 
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <StatusBar barStyle="light-content" backgroundColor={colors.primary} />
+      <StatusBar barStyle="light-content" backgroundColor="#667eea" />
       <LinearGradient
-        colors={[colors.primary, colors.secondary, '#4A90E2']}
+        colors={['#667eea', '#764ba2']}
         style={styles.gradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}

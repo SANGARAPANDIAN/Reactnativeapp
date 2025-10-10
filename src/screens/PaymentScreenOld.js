@@ -331,9 +331,7 @@ const PaymentScreen = ({ navigation, route }) => {
       const paymentData = {
         amount: totalAmount,
         orderId: razorpayOrder.orderId,
-        customerName: user?.username || 'Customer',
-        customerEmail: user?.email || '',
-        customerPhone: user?.phone || '',
+        customerName: user?.name || user?.username || 'Customer',
         description: `Food Order - ${orderItems.length} items`,
       };
 

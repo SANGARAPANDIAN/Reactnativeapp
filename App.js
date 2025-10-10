@@ -8,9 +8,10 @@ import { StatusBar } from 'expo-status-bar';
 import { AppState } from 'react-native';
 import { useSelector, useDispatch } from 'react-redux';
 import Toast from 'react-native-toast-message';
+import { PersistGate } from 'redux-persist/integration/react';
 import OfflineNotification from './src/components/OfflineNotification';
 
-import store from './src/redux/store';
+import store, { persistor } from './src/redux/store';
 import AuthNavigator from './src/navigation/AuthNavigator';
 import AppNavigator from './src/navigation/AppNavigator';
 import { theme } from './src/constants/theme';
@@ -425,15 +426,17 @@ export default function App() {
     <ErrorBoundary>
       <SafeAreaProvider>
         <Provider store={store}>
-          <PaperProvider theme={theme}>
-            <ToastProvider>
-              <LoadingProvider>
-                <AlarmModalProvider>
-                  <AppContent />
-                </AlarmModalProvider>
-              </LoadingProvider>
-            </ToastProvider>
-          </PaperProvider>
+          <PersistGate loading={<EnhancedAppLoader />} persistor={persistor}>
+            <PaperProvider theme={theme}>
+              <ToastProvider>
+                <LoadingProvider>
+                  <AlarmModalProvider>
+                    <AppContent />
+                  </AlarmModalProvider>
+                </LoadingProvider>
+              </ToastProvider>
+            </PaperProvider>
+          </PersistGate>
         </Provider>
       </SafeAreaProvider>
     </ErrorBoundary>

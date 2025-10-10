@@ -156,7 +156,7 @@ const ImprovedSignupScreen = ({ navigation }) => {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <LinearGradient
-        colors={[colors.primary, colors.secondary, '#4A90E2']}
+        colors={['#667eea', '#764ba2']}
         style={styles.gradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}

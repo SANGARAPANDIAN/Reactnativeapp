@@ -28,6 +28,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { login, clearError } from '../redux/slices/authSlice';
 import { authAPI } from '../services/api';
+import { isValidCollegeEmail, isValidEmail } from '../utils/helpers';
 import { colors, spacing, fontSize } from '../constants/theme';
 import { googleAuthService } from '../services/googleAuthService';
 import { Divider } from 'react-native-paper';
@@ -72,13 +73,15 @@ const ModernLoginScreen = ({ navigation }) => {
     if (!formData.username) {
       newErrors.username = 'Email/Username is required';
     } else if (formData.username.includes('@')) {
-      // Email validation (removed domain restriction for testing)
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(formData.username)) {
-        newErrors.username = 'Please enter a valid email address';
+      // College email validation for customers
+      if (!isValidCollegeEmail(formData.username)) {
+        newErrors.username = 'Please enter a valid SECE college email (@sece.ac.in)';
       }
     } else if (formData.username.length < 3) {
-      newErrors.username = 'Username must be at least 3 characters';
+      // Allow admin, cashier1, cashier2 usernames
+      if (!['admin', 'cashier1', 'cashier2'].includes(formData.username)) {
+        newErrors.username = 'Use admin/cashier1/cashier2 for staff or college email for students';
+      }
     }
 
     if (loginMode === 'username') {
@@ -231,10 +234,10 @@ const ModernLoginScreen = ({ navigation }) => {
       style={styles.container} 
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <StatusBar barStyle="light-content" backgroundColor="#6c5ce7" />
+      <StatusBar barStyle="light-content" backgroundColor="#667eea" />
       
       <LinearGradient
-        colors={['#6c5ce7', '#a29bfe', '#fd79a8']}
+        colors={['#667eea', '#764ba2']}
         style={styles.gradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}

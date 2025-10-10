@@ -118,7 +118,7 @@ export class BillingDBHelper {
             created_at: getDatabaseTimestamp()
           }
         ])
-        .select()
+        .select('user_id, username, name, role, user_type, created_at')
         .single();
 
       if (insertError) {
@@ -143,6 +143,7 @@ export class BillingDBHelper {
           user: {
             user_id: newUser.user_id,
             username: newUser.username,
+            name: newUser.name, // Add name field for display
             role: newUser.role,
             user_type: newUser.user_type, // Add user_type field
             createdAt: newUser.created_at
@@ -219,6 +220,7 @@ export class BillingDBHelper {
           user: {
             user_id: user.user_id,
             username: user.username,
+            name: user.name, // Add name field for display
             role: user.role,
             user_type: user.user_type, // Add user_type field
             createdAt: user.created_at
@@ -255,7 +257,7 @@ export class BillingDBHelper {
       // Verify user still exists in database
       const { data: dbUser, error: verifyError } = await supabase
         .from('user_table')
-        .select('user_id, username, role, user_type, created_at')
+        .select('user_id, username, name, role, user_type, created_at')
         .eq('user_id', user.user_id)
         .single();
 
@@ -270,6 +272,7 @@ export class BillingDBHelper {
           user: {
             user_id: dbUser.user_id,
             username: dbUser.username,
+            name: dbUser.name, // Add name field for display
             role: dbUser.role,
             user_type: dbUser.user_type, // Add user_type field
             createdAt: dbUser.created_at
@@ -461,16 +464,45 @@ export class BillingDBHelper {
         console.log(`📦 Total parcel charges applied: ₹${totalParcelCharges} (${parcelItems.length} parcel items)`);
       }
       
+      // Determine payment method for database
+      let paymentMethod = 'COD'; // Default
+      if (options.paymentMethod === 'Razorpay' || options.paymentMethod === 'UPI') {
+        paymentMethod = 'Razorpay';
+      } else if (options.paymentMethod === 'COD') {
+        paymentMethod = 'COD';
+      }
+      
+      console.log('💳 Payment method determined:', paymentMethod, 'from options:', options.paymentMethod);
+
+      // Calculate total amount from final order items (with parcel charges applied)
+      const calculatedTotal = finalOrderItems.reduce((sum, item) => {
+        return sum + (item.price * item.quantity);
+      }, 0);
+      
+      // Use provided total amount or calculated total
+      const orderTotalAmount = options.totalAmount || calculatedTotal;
+      
+      console.log('💰 Total amount determined:', {
+        providedTotal: options.totalAmount,
+        calculatedTotal: calculatedTotal,
+        finalTotal: orderTotalAmount
+      });
+
       // Create order in database
       console.log('📝 Creating order in order_table...');
       const { data: order, error: orderError } = await supabase
         .from('order_table')
         .insert({
           user_id: userId,
-          order_status: 'PENDING',
+          order_status: options.order_status || 'PENDING',
           delivery_required: deliveryRequired,
           is_parcel: finalIsParcel,
           COD: isCODOrder,
+          payment_method: paymentMethod,
+          payment_status: options.payment_status || 'pending',
+          payment_verified: options.payment_verified || false,
+          rz_transaction_id: options.rz_transaction_id || null,
+          total_amount: orderTotalAmount,
           created_at: getDatabaseTimestamp()
         })
         .select()
@@ -539,6 +571,11 @@ export class BillingDBHelper {
         payment_status: status
       };
       
+      // Set payment_verified to true for successful payments
+      if (status === 'success') {
+        updateData.payment_verified = true;
+      }
+      
       if (transactionId) {
         updateData.rz_transaction_id = transactionId;
       }
@@ -551,6 +588,44 @@ export class BillingDBHelper {
       if (error) {
         console.error('❌ Payment status update failed:', error);
         return { success: false, error: error.message };
+      }
+      
+      // For successful payments with transaction ID, also insert into payment_transactions
+      if (status === 'success' && transactionId) {
+        try {
+          // First get order details to get amount and user_id
+          const { data: orderData, error: orderError } = await supabase
+            .from('order_table')
+            .select('total_amount, user_id')
+            .eq('order_id', orderId)
+            .single();
+          
+          if (!orderError && orderData) {
+            const { error: txnError } = await supabase
+              .from('payment_transactions')
+              .insert({
+                transaction_id: transactionId,
+                user_id: orderData.user_id,
+                order_id: orderId,
+                amount: orderData.total_amount,
+                payment_method: 'Razorpay',
+                status: 'completed',
+                razorpay_payment_id: transactionId,
+                created_at: getDatabaseTimestamp(),
+                updated_at: getDatabaseTimestamp()
+              });
+            
+            if (txnError) {
+              console.warn('⚠️ Failed to insert payment transaction record:', txnError);
+              // Don't fail the whole operation for this
+            } else {
+              console.log('✅ Payment transaction record created successfully');
+            }
+          }
+        } catch (txnError) {
+          console.warn('⚠️ Payment transaction insert failed:', txnError);
+          // Don't fail the whole operation for this
+        }
       }
       
       console.log('✅ Payment status updated successfully');

@@ -412,32 +412,60 @@ const MenuScreen = ({ navigation }) => {
 
       if (searchText && searchText.trim()) {
         const trimmedSearch = searchText.trim();
-        const isNumeric = /^\d+\.?\d*$/.test(trimmedSearch);
         
-        if (isNumeric) {
-          // Price-based search
-          const searchPrice = parseFloat(trimmedSearch);
-          filtered = filtered.filter(dish => {
-            const dishPrice = parseFloat(dish.price || dish.dish_price || 0);
-            // Allow exact match or within ±0.5 range for price flexibility
-            return Math.abs(dishPrice - searchPrice) < 0.5 || dishPrice === searchPrice;
-          });
-        } else {
-          // Name-based search
-          filtered = filtered.filter(dish => {
-            if (!dish) return false;
+        // First, always try name/description search regardless of input type
+        const nameMatches = filtered.filter(dish => {
+          if (!dish) return false;
+          
+          try {
+            const name = dish.dish_name || dish.name || '';
+            const description = dish.description || '';
+            const searchLower = trimmedSearch.toLowerCase();
             
-            try {
-              const name = dish.dish_name || dish.name || '';
-              const description = dish.description || '';
-              
-              return name.toLowerCase().includes(trimmedSearch.toLowerCase()) ||
-                     description.toLowerCase().includes(trimmedSearch.toLowerCase());
-            } catch (error) {
-              console.warn('Error searching dish:', error, dish);
-              return false;
-            }
-          });
+            // Enhanced search with multiple matching strategies
+            return (
+              // Exact match (highest priority)
+              name.toLowerCase() === searchLower ||
+              // Starts with match (high priority)
+              name.toLowerCase().startsWith(searchLower) ||
+              // Contains match (medium priority)
+              name.toLowerCase().includes(searchLower) ||
+              // Description match (lower priority)
+              description.toLowerCase().includes(searchLower) ||
+              // Word boundary match (for partial words like "7" matching "7Up")
+              name.toLowerCase().split(/\s+/).some(word => 
+                word.startsWith(searchLower) || word.includes(searchLower)
+              )
+            );
+          } catch (error) {
+            console.warn('Error searching dish:', error, dish);
+            return false;
+          }
+        });
+        
+        // If we found name matches, use them
+        if (nameMatches.length > 0) {
+          filtered = nameMatches;
+        } else {
+          // Only try price search if no name matches found and input looks like a reasonable price
+          const isLikelyPrice = /^\d+\.?\d*$/.test(trimmedSearch) && 
+                               parseFloat(trimmedSearch) >= 1 && 
+                               parseFloat(trimmedSearch) <= 10000; // Reasonable price range
+          
+          if (isLikelyPrice) {
+            const searchPrice = parseFloat(trimmedSearch);
+            const priceMatches = filtered.filter(dish => {
+              const dishPrice = parseFloat(dish.price || dish.dish_price || 0);
+              // Allow exact match or within ±0.5 range for price flexibility
+              return Math.abs(dishPrice - searchPrice) < 0.5 || dishPrice === searchPrice;
+            });
+            
+            // Use price matches if found, otherwise keep empty results
+            filtered = priceMatches;
+          } else {
+            // No matches found for non-price search
+            filtered = [];
+          }
         }
       }
 
@@ -631,7 +659,7 @@ const MenuScreen = ({ navigation }) => {
         {/* Greeting */}
         <View style={styles.greetingContainer}>
           <Text style={styles.greetingText}>
-            {String(getGreeting())}, {String(user?.user_name || user?.username || 'Guest')}!
+            {String(getGreeting())}, {String(user?.name || user?.username || 'Guest')}!
           </Text>
         </View>
 
@@ -646,6 +674,14 @@ const MenuScreen = ({ navigation }) => {
               onChangeText={handleSearch}
               placeholderTextColor={colors.textSecondary}
             />
+            {searchText.length > 0 && (
+              <TouchableOpacity 
+                onPress={() => setSearchText('')}
+                style={styles.clearSearchButton}
+              >
+                <MaterialCommunityIcons name="close-circle" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -660,6 +696,18 @@ const MenuScreen = ({ navigation }) => {
             contentContainerStyle={styles.categoriesList}
           />
         </View>
+
+        {/* Search Results Indicator */}
+        {/* {searchText.trim().length > 0 && (
+          <View style={styles.searchResultsContainer}>
+            <Text style={styles.searchResultsText}>
+              {filteredDishes.length === 0 
+                ? `No results found for "${searchText.trim()}"` 
+                : `${filteredDishes.length} dish${filteredDishes.length !== 1 ? 'es' : ''} found for "${searchText.trim()}"`
+              }
+            </Text>
+          </View>
+        )} */}
 
         {/* Dishes Grid */}
         <FlatList
@@ -681,7 +729,17 @@ const MenuScreen = ({ navigation }) => {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="food-off" size={48} color={colors.textSecondary} />
-              <Text style={styles.emptyText}>No dishes found</Text>
+              <Text style={styles.emptyText}>
+                {searchText.trim().length > 0 
+                  ? `No dishes found matching "${searchText.trim()}"` 
+                  : "No dishes found"
+                }
+              </Text>
+              {searchText.trim().length > 0 && (
+                <Text style={styles.emptySubtext}>
+                  Try searching with different keywords or clear your search
+                </Text>
+              )}
             </View>
           }
         />
@@ -820,6 +878,26 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginLeft: spacing.xs,
     paddingVertical: 0,
+  },
+  clearSearchButton: {
+    padding: spacing.xs,
+    marginLeft: spacing.xs,
+  },
+  searchResultsContainer: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.surface,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  searchResultsText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   
   // Categories Styles
@@ -1054,6 +1132,14 @@ const styles = StyleSheet.create({
     fontSize: fontSize.md,
     color: colors.textSecondary,
     marginTop: spacing.md,
+    textAlign: 'center',
+  },
+  emptySubtext: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   
   // End of styles

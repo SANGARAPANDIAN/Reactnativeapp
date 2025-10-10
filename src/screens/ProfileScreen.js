@@ -178,23 +178,13 @@ const ProfileScreen = ({ navigation }) => {
             <View style={styles.avatarContainer}>
               <View style={styles.avatar}>
                 <Text style={styles.avatarText}>
-                  {String(user?.username?.charAt(0)?.toUpperCase() || user?.user_name?.charAt(0)?.toUpperCase() || user?.name?.charAt(0)?.toUpperCase() || 'S')}
+                  {String(user?.name?.charAt(0)?.toUpperCase() || user?.username?.charAt(0)?.toUpperCase() || user?.user_name?.charAt(0)?.toUpperCase() || 'S')}
                 </Text>
               </View>
             </View>
             <Title style={styles.userName}>
-              {String(user?.username || user?.user_name || user?.name || 'Student')}
+              {String(user?.name || user?.username || user?.user_name || 'Student')}
             </Title>
-            {user && user.email ? (
-              <Paragraph style={styles.userDetails}>
-                {`Email: ${String(user.email || '')}`}
-              </Paragraph>
-            ) : null}
-            {user && user.phone ? (
-              <Paragraph style={styles.userDetails}>
-                {`Phone: ${String(user.phone || '')}`}
-              </Paragraph>
-            ) : null}
             
             {/* User Type Display */}
             {userProfile && userProfile.user_type ? (

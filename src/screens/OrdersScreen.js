@@ -181,44 +181,64 @@ const OrdersScreen = ({ navigation }) => {
   // Helper function to group orders by date (using IST)
   const groupOrdersByDate = (orders) => {
     const grouped = [];
-    let currentDate = null;
+    let currentDateKey = null;
     
-    // Get current IST date for reference
-    const nowUTC = new Date();
-    const currentIST = new Date(nowUTC.getTime() + (5.5 * 60 * 60 * 1000));
-    console.log('📅 Current IST date for grouping:', currentIST.toDateString());
+    // Get current date for reference (using local timezone is fine for reference)
+    const currentDate = new Date();
+    console.log('📅 GROUPING: Current date for reference:', currentDate.toString());
+    console.log('📅 GROUPING: Total orders to process:', orders.length);
     
-    orders.forEach(order => {
-      // Convert UTC to IST before getting date string
+    orders.forEach((order, index) => {
+      // Convert UTC to IST using manual calculation (more reliable than toLocaleString)
       const utcDate = new Date(order.created_at);
       const istDate = new Date(utcDate.getTime() + (5.5 * 60 * 60 * 1000));
-      const orderDate = istDate.toDateString();
       
-      // Debug logging for each order
-      console.log('📋 Order date conversion:', {
+      // Create unique date key using YYYY-MM-DD format for reliable comparison
+      const formatDateKey = (date) => {
+        // Use UTC methods to avoid timezone shifts
+        const utc = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+        const year = utc.getFullYear();
+        const month = String(utc.getMonth() + 1).padStart(2, '0');
+        const day = String(utc.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+      };
+      
+      const orderDateKey = formatDateKey(istDate);
+      const orderDateString = istDate.toDateString(); // For display
+      
+      // ENHANCED Debug logging for each order
+      console.log(`📋 GROUPING Order ${index + 1}/${orders.length}:`, {
         orderId: order.order_id,
         utcInput: order.created_at,
         utcParsed: utcDate.toISOString(),
-        istConverted: istDate.toString(),
-        istDateString: orderDate,
-        istFullDate: istDate
+        istCalculated: istDate.toString(),
+        orderDateKey: orderDateKey,
+        orderDateString: orderDateString,
+        currentDateKey: currentDateKey,
+        willCreateNewSeparator: orderDateKey !== currentDateKey,
+        // Debug timezone handling
+        utcTimezoneOffset: utcDate.getTimezoneOffset(),
+        istTimezoneOffset: istDate.getTimezoneOffset()
       });
       
-      if (orderDate !== currentDate) {
-        // Add date separator with both string and full date object
+      // Only add date separator if we encounter a new date
+      if (orderDateKey !== currentDateKey) {
+        console.log(`🎯 CREATING new date separator for: ${orderDateKey} (${orderDateString})`);
+        // Add date separator with unique key
         grouped.push({
           type: 'date',
-          date: orderDate,
+          date: orderDateString, // Display format
           fullDate: istDate, // Store the full IST date object for accurate comparison
-          id: `date-${orderDate}`,
+          id: `date-separator-${orderDateKey}`, // Unique key using YYYY-MM-DD format
         });
-        currentDate = orderDate;
+        currentDateKey = orderDateKey;
       }
       
-      // Add order item
+      // Add order item with unique key
       grouped.push({
         type: 'order',
         ...order,
+        id: `order-${order.order_id || index}`, // Ensure unique key for each order
       });
     });
     
@@ -247,42 +267,73 @@ const OrdersScreen = ({ navigation }) => {
 
   // Helper function to format date header (using IST)
   const formatDateHeader = (dateString, fullDate = null) => {
-    // Get current IST date for comparison
-    const nowUTC = new Date();
-    const todayIST = new Date(nowUTC.getTime() + (5.5 * 60 * 60 * 1000));
+    // Get current IST date for comparison using reliable timezone method
+    const todayIST = new Date();
     const yesterdayIST = new Date(todayIST.getTime() - (24 * 60 * 60 * 1000));
     
-    // Use the full IST date object if available, otherwise parse the dateString
-    const orderDate = fullDate || new Date(dateString);
+    // Always use the full IST date object if available (preferred)
+    let orderDateIST;
+    if (fullDate) {
+      // fullDate should already be correctly converted from groupOrdersByDate
+      orderDateIST = fullDate;
+    } else {
+      // Fallback: Convert UTC string to IST using manual calculation (more reliable)
+      const orderDateUTC = new Date(dateString);
+      orderDateIST = new Date(orderDateUTC.getTime() + (5.5 * 60 * 60 * 1000));
+    }
     
-    // Create date strings for comparison
-    const orderDateStr = orderDate.toDateString();
-    const todayDateStr = todayIST.toDateString();
-    const yesterdayDateStr = yesterdayIST.toDateString();
+    // Create normalized date strings for comparison (YYYY-MM-DD format for accuracy)
+    const formatDateToComparable = (date) => {
+      // Use UTC methods to avoid timezone shifts in comparison
+      const utc = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      const year = utc.getFullYear();
+      const month = String(utc.getMonth() + 1).padStart(2, '0');
+      const day = String(utc.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
     
-    // Debug logging
-    console.log('🗓️ Date comparison debug:', {
+    const orderDateStr = formatDateToComparable(orderDateIST);
+    const todayDateStr = formatDateToComparable(todayIST);
+    const yesterdayDateStr = formatDateToComparable(yesterdayIST);
+    
+    // ENHANCED Debug logging with more details
+    console.log('🗓️ TIMEZONE-FIXED Date comparison debug:', {
+      currentTimeUTC: new Date().toISOString(),
       orderDateString: dateString,
+      orderDateIST: orderDateIST.toString(),
       orderDateStr: orderDateStr,
+      todayIST: todayIST.toString(),
       todayDateStr: todayDateStr,
+      yesterdayIST: yesterdayIST.toString(),
       yesterdayDateStr: yesterdayDateStr,
       isToday: orderDateStr === todayDateStr,
       isYesterday: orderDateStr === yesterdayDateStr,
-      usingFullDate: !!fullDate
+      usingFullDate: !!fullDate,
+      // Additional debugging for timezone offset
+      orderTimezoneOffset: orderDateIST.getTimezoneOffset(),
+      todayTimezoneOffset: todayIST.getTimezoneOffset()
     });
     
+    // PRIORITY CHECK: First check if it's today
     if (orderDateStr === todayDateStr) {
+      console.log('✅ Date identified as TODAY');
       return 'Today';
-    } else if (orderDateStr === yesterdayDateStr) {
-      return 'Yesterday';
-    } else {
-      return orderDate.toLocaleDateString('en-IN', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-      });
     }
+    
+    // Then check if it's yesterday  
+    if (orderDateStr === yesterdayDateStr) {
+      console.log('✅ Date identified as YESTERDAY');
+      return 'Yesterday';
+    }
+    
+    // For any other date, show the formatted date
+    console.log('✅ Date identified as OTHER:', orderDateStr);
+    return orderDateIST.toLocaleDateString('en-IN', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    });
   };
 
   const renderEmptyState = () => {

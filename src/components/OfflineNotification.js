@@ -7,22 +7,56 @@ const { width } = Dimensions.get('window');
 
 const OfflineNotification = () => {
   const [isConnected, setIsConnected] = useState(true);
+  const [previouslyOffline, setPreviouslyOffline] = useState(false);
+  const [showBackOnline, setShowBackOnline] = useState(false);
   const [slideAnim] = useState(new Animated.Value(-60));
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener(state => {
       const connected = state.isConnected && state.isInternetReachable;
-      setIsConnected(connected);
       
-      if (!connected) {
+      // If we were offline and now we're connected, show "back online" message
+      if (!isConnected && connected && previouslyOffline) {
+        setShowBackOnline(true);
+        setIsConnected(connected);
+        
+        // Show green "back online" message
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }).start();
+        
+        // Auto-hide after 3 seconds
+        setTimeout(() => {
+          Animated.timing(slideAnim, {
+            toValue: -60,
+            duration: 300,
+            useNativeDriver: true,
+          }).start(() => {
+            setShowBackOnline(false);
+            setPreviouslyOffline(false);
+          });
+        }, 3000);
+        
+      } else if (!connected) {
+        // Going offline
+        setIsConnected(connected);
+        setShowBackOnline(false);
+        setPreviouslyOffline(true);
+        
         // Slide down when offline
         Animated.timing(slideAnim, {
           toValue: 0,
           duration: 300,
           useNativeDriver: true,
         }).start();
-      } else {
-        // Slide up when back online
+        
+      } else if (connected && !showBackOnline) {
+        // Already online or initial connection
+        setIsConnected(connected);
+        
+        // Slide up when back online (for offline message)
         Animated.timing(slideAnim, {
           toValue: -60,
           duration: 300,
@@ -32,18 +66,48 @@ const OfflineNotification = () => {
     });
 
     return () => unsubscribe();
-  }, [slideAnim]);
+  }, [slideAnim, isConnected, previouslyOffline, showBackOnline]);
+
+  // Determine which message and style to show
+  const getNotificationConfig = () => {
+    if (showBackOnline) {
+      return {
+        backgroundColor: '#4CAF50', // Green
+        icon: 'checkmark-circle-outline',
+        text: 'You are back online',
+        textColor: '#fff'
+      };
+    } else if (!isConnected) {
+      return {
+        backgroundColor: '#ff6b6b', // Red
+        icon: 'wifi-outline',
+        text: 'You are offline',
+        textColor: '#fff'
+      };
+    }
+    return null;
+  };
+
+  const config = getNotificationConfig();
+  
+  // Don't render if connected and not showing back online message
+  if (!config) return null;
 
   return (
     <Animated.View 
       style={[
         styles.container, 
-        { transform: [{ translateY: slideAnim }] }
+        { 
+          backgroundColor: config.backgroundColor,
+          transform: [{ translateY: slideAnim }] 
+        }
       ]}
     >
       <View style={styles.content}>
-        <Ionicons name="wifi-outline" size={18} color="#fff" />
-        <Text style={styles.text}>You are offline</Text>
+        <Ionicons name={config.icon} size={18} color={config.textColor} />
+        <Text style={[styles.text, { color: config.textColor }]}>
+          {config.text}
+        </Text>
       </View>
     </Animated.View>
   );
@@ -55,7 +119,6 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#ff6b6b',
     paddingTop: 40, // Account for status bar
     paddingBottom: 8,
     paddingHorizontal: 16,
@@ -75,7 +138,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   text: {
-    color: '#fff',
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 8,

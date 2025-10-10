@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authAPI } from '../../services';
 import { ERROR_MESSAGES } from '../../constants/config';
 
@@ -134,9 +135,24 @@ export const logoutAsync = createAsyncThunk(
   async (_, { getState, rejectWithValue }) => {
     try {
       const { token } = getState().auth;
+      
+      // Call logout API
       const response = await authAPI.logout(token);
+      
+      // Clear persisted auth data
+      await AsyncStorage.removeItem('persist:auth');
+      await AsyncStorage.removeItem('persist:root');
+      
       return response;
     } catch (error) {
+      // Still clear persisted data even if API call fails
+      try {
+        await AsyncStorage.removeItem('persist:auth');
+        await AsyncStorage.removeItem('persist:root');
+      } catch (storageError) {
+        console.error('Error clearing storage:', storageError);
+      }
+      
       return rejectWithValue(error.message || ERROR_MESSAGES.NETWORK_ERROR);
     }
   }
@@ -163,6 +179,10 @@ const authSlice = createSlice({
       state.token = null;
       state.error = null;
       state.loading = false;
+      
+      // Clear persisted storage
+      AsyncStorage.removeItem('persist:auth').catch(console.error);
+      AsyncStorage.removeItem('persist:root').catch(console.error);
     },
     oauthSuccess: (state, action) => {
       console.log('🎯 Redux OAuth success reducer triggered');

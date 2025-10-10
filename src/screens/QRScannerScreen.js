@@ -10,12 +10,12 @@ import {
 } from 'react-native-paper';
 import { useDispatch, useSelector } from 'react-redux';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
 
 import { qrAPI } from '../services';
 import BottomNavigation from '../components/BottomNavigation';
 import FoodActivityIndicator from '../components/FoodActivityIndicator';
 import { EnhancedQRLoader } from '../components/EnhancedLoaders';
-import { useToast } from '../contexts/ToastContext';
 import { colors, spacing, fontSize } from '../constants/theme';
 
 const QRScannerScreen = ({ navigation }) => {
@@ -24,8 +24,83 @@ const QRScannerScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
 
-  const { token } = useSelector(state => state.auth);
-  const { showSuccess, showError, showInfo } = useToast();
+  const { token, user, isAuthenticated } = useSelector(state => state.auth);
+  const ordersState = useSelector(state => state.orders || {});
+
+  // Helper function to check if order is from today
+  const isOrderFromToday = (orderDate) => {
+    const today = new Date();
+    const orderDateObj = new Date(orderDate);
+    
+    return today.getFullYear() === orderDateObj.getFullYear() &&
+           today.getMonth() === orderDateObj.getMonth() &&
+           today.getDate() === orderDateObj.getDate();
+  };
+
+  // Filter orders for printing: only successful non-COD payments, CONFIRMED orders only, and from today
+  const allOrders = [
+    ...(ordersState.pendingOrders || [])
+    // Only include pendingOrders (which contains CONFIRMED orders), not completedOrders
+  ].filter(order => {
+    // Only include orders from today
+    const isFromToday = isOrderFromToday(order.created_at);
+    
+    // Only include orders with successful payment (NOT COD)
+    const hasSuccessfulPayment = order.payment_status === 'success' && order.COD !== true;
+    
+    // Only include CONFIRMED orders (ready for printing, not yet completed)
+    const isConfirmed = order.order_status === 'CONFIRMED';
+    
+    // Exclude failed payments
+    const notFailed = order.payment_status !== 'failed' && order.payment_status !== 'failed_stock_released';
+    
+    // Log filtering decisions for debugging
+    if (!isFromToday) {
+      console.log('🚫 Excluding order due to date:', {
+        order_id: order.order_id,
+        created_at: order.created_at,
+        reason: 'Order not from today'
+      });
+    }
+    
+    if (!hasSuccessfulPayment) {
+      console.log('🚫 Excluding order due to payment status:', {
+        order_id: order.order_id,
+        payment_status: order.payment_status,
+        COD: order.COD,
+        reason: order.COD === true ? 'COD orders not allowed' : 'Payment not successful'
+      });
+    }
+    
+    if (!isConfirmed) {
+      console.log('🚫 Excluding order due to order status:', {
+        order_id: order.order_id,
+        order_status: order.order_status,
+        reason: 'Only CONFIRMED orders can be printed (not PENDING or COMPLETED)'
+      });
+    }
+    
+    if (!notFailed) {
+      console.log('🚫 Excluding order due to failed payment:', {
+        order_id: order.order_id,
+        payment_status: order.payment_status
+      });
+    }
+    
+    return isFromToday && hasSuccessfulPayment && isConfirmed && notFailed;
+  });
+
+  console.log('📄 Filtered orders for printing:', {
+    totalPendingOrders: (ordersState.pendingOrders || []).length,
+    filteredOrders: allOrders.length,
+    printableOrders: allOrders.map(o => ({
+      id: o.order_id,
+      status: o.order_status,
+      payment: o.payment_status,
+      COD: o.COD,
+      created_at: o.created_at
+    }))
+  });
 
   useEffect(() => {
     getCameraPermissions();
@@ -37,61 +112,159 @@ const QRScannerScreen = ({ navigation }) => {
   };
 
   const handleBarCodeScanned = async ({ type, data }) => {
-    if (scanned || loading) return;
-
+    if (scanned) return;
     setScanned(true);
-    setLoading(true);
+
+    console.log('📱 QR Code Scanned:', { type, data });
 
     try {
-      console.log('QR Data:', data);
-      
-      // Call API to process QR scan
-      const response = await qrAPI.scanQR(data, token);
-      
-      if (response.success) {
-        // Check if this is a billing kiosk scan
-        if (response.ordersCount !== undefined) {
-          // This is a billing kiosk response
-          if (response.ordersCount > 0) {
-            showSuccess(
-              `🖨️ Bills Sent for Printing!\nSuccessfully processed ${response.ordersCount} order(s). Your bills are being printed at the kiosk.`,
-              4000
-            );
-            setTimeout(() => {
-              navigation.goBack();
-            }, 2000);
-          } else {
-            showInfo(
-              'No Pending Orders\nYou have no pending orders for today. All orders have been processed.',
-              3000
-            );
-            setTimeout(() => setScanned(false), 2000);
-          }
-        } else {
-          // Unsupported QR type for this kiosk scanner
-          showError(
-            'Invalid QR Code\nThis QR code is not supported by the billing kiosk scanner.',
-            3000
-          );
-          setTimeout(() => setScanned(false), 2000);
-        }
-      } else {
-        showInfo(
-          response.message || 'No orders to process',
-          3000
-        );
-        setTimeout(() => setScanned(false), 2000);
+      // Parse QR code data
+      const qrData = JSON.parse(data);
+      console.log('🔍 Parsed QR Data:', qrData);
+
+      // Validate QR code structure
+      if (!qrData.kiosk_id || !qrData.type) {
+        throw new Error('Invalid QR code: Missing required fields (kiosk_id, type)');
       }
+
+      if (qrData.type !== 'bill_print') {
+        throw new Error(`Invalid QR code type: Expected 'bill_print', got '${qrData.type}'`);
+      }
+
+      // Show loading feedback
+      Toast.show({
+        type: 'info',
+        text1: 'Processing Request',
+        text2: `Sending your bill to ${qrData.kiosk_id}...`,
+        position: 'top',
+        visibilityTime: 2000,
+      });
+
+      // Get user data from Redux
+      const userOrders = allOrders || [];
+      const currentUser = user;
+
+      // Debug user data structure
+      console.log('🔍 Debug user data:', {
+        user: currentUser,
+        userKeys: currentUser ? Object.keys(currentUser) : 'No user',
+        isAuthenticated: isAuthenticated,
+        token: !!token
+      });
+
+      if (!currentUser) {
+        throw new Error('User not logged in - no user data in Redux state');
+      }
+
+      // Check for different possible user ID fields
+      const userId = currentUser.id || currentUser.user_id || currentUser.userId || currentUser.ID;
+      
+      if (!userId) {
+        throw new Error(`User data missing ID field. Available fields: ${Object.keys(currentUser).join(', ')}`);
+      }
+
+      if (!userOrders || userOrders.length === 0) {
+        throw new Error('No orders available for processing. Only orders with successful payment from today can be sent to the kiosk.');
+      }
+
+      console.log('📋 Processing orders:', {
+        userCount: userOrders.length,
+        userId: userId,
+        kioskId: qrData.kiosk_id,
+        userFields: Object.keys(currentUser)
+      });
+
+      // Call the QR scan API with detailed logging and user data
+      const result = await qrAPI.scanQR(qrData, token, {
+        user_id: userId,
+        username: currentUser.username || currentUser.name,
+        role: currentUser.role || 'customer',
+        // Include all user fields for debugging
+        ...currentUser
+      });
+      
+      console.log('✅ QR Scan Result:', result);
+
+      if (result && result.success) {
+        // Success feedback
+        Toast.show({
+          type: 'success',
+          text1: 'Bill Sent Successfully!',
+          text2: `Your bill has been sent to ${qrData.kiosk_id} for printing`,
+          position: 'top',
+          visibilityTime: 4000,
+        });
+
+        // Navigate back after successful scan
+        setTimeout(() => {
+          if (navigation && navigation.goBack) {
+            navigation.goBack();
+          }
+        }, 2000);
+      } else {
+        // Handle API failure with detailed error message
+        const errorMsg = result?.message || result?.error || 'Unable to send your bill at this time';
+        console.error('❌ QR Scan API failed:', errorMsg);
+        
+        Toast.show({
+          type: 'error',
+          text1: 'Request Failed',
+          text2: `${errorMsg}`,
+          position: 'top',
+          visibilityTime: 6000,
+        });
+      }
+
     } catch (error) {
-      console.error('QR Scan Error:', error);
-      showError(
-        `Scan Failed\n${error.message || 'Failed to process QR code'}`,
-        3000
-      );
-      setTimeout(() => setScanned(false), 2000);
-    } finally {
-      setLoading(false);
+      console.error('❌ QR Scanner Error:', error);
+      
+      let errorMessage;
+      
+      if (error.message) {
+        // Use the full error message for better debugging
+        errorMessage = error.message;
+      } else if (typeof error === 'string') {
+        errorMessage = error;
+      } else {
+        errorMessage = 'Unable to send your bill at this time. Please try again.';
+      }
+
+      // Show detailed error message with specific handling for duplicates
+      let toastType = 'info';
+      let toastTitle = 'Cannot Send Bill';
+      
+      if (errorMessage.includes('Duplicate print job') || errorMessage.includes('existing job')) {
+        toastType = 'info';
+        toastTitle = 'Already Processing';
+        errorMessage = 'Your bill is already being sent. Please wait for completion.';
+      } else if (errorMessage.includes('No printable orders found')) {
+        toastType = 'info';
+        toastTitle = 'No Orders Available';
+        errorMessage = 'No orders with successful payment found for today. Only orders with successful payment from today can be sent to the kiosk.';
+      }
+
+      Toast.show({
+        type: toastType,
+        text1: toastTitle,
+        text2: errorMessage.length > 100 ? 
+          `${errorMessage.substring(0, 100)}...` : 
+          errorMessage,
+        position: 'top',
+        visibilityTime: 8000, // Longer visibility for error messages
+      });
+
+      // Also log the full error for debugging
+      console.error('💥 Full error details:', {
+        message: errorMessage,
+        originalError: error,
+        stack: error.stack
+      });
     }
+
+    // Reset scan state after a delay
+    setTimeout(() => {
+      setScanned(false);
+    }, 3000);
   };
 
   const resetScanner = () => {

@@ -80,15 +80,24 @@ export const formatOrderDateTime = (dateString) => {
     const istDate = convertUTCToIST(utcDate);
     console.log('🕐 Converted IST date:', istDate.toString());
     
-    // Get current IST date for comparison
+    // Get current IST date for comparison using the same method as OrdersScreen
     const nowUTC = new Date();
     const nowIST = convertUTCToIST(nowUTC);
-    const todayIST = new Date(nowIST.getFullYear(), nowIST.getMonth(), nowIST.getDate());
-    const orderDateIST = new Date(istDate.getFullYear(), istDate.getMonth(), istDate.getDate());
     
-    // Calculate the difference in days
-    const diffTime = todayIST.getTime() - orderDateIST.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    // Create normalized date strings for comparison (same as OrdersScreen fix)
+    const formatDateToComparable = (date) => {
+      // Use UTC methods to avoid timezone shifts
+      const utc = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      const year = utc.getFullYear();
+      const month = String(utc.getMonth() + 1).padStart(2, '0');
+      const day = String(utc.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    const orderDateStr = formatDateToComparable(istDate);
+    const todayDateStr = formatDateToComparable(nowIST);
+    const yesterdayIST = new Date(nowIST.getTime() - (24 * 60 * 60 * 1000));
+    const yesterdayDateStr = formatDateToComparable(yesterdayIST);
     
     // Format time in 12-hour format using IST date
     const hours = istDate.getHours();
@@ -97,21 +106,27 @@ export const formatOrderDateTime = (dateString) => {
     const displayHours = hours % 12 || 12; // Convert 0 to 12 for 12 AM
     const timeFormat = `${displayHours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
     
-    // Format date based on how recent it is
+    // Format date based on comparison (same logic as OrdersScreen)
     let dateFormat;
-    if (diffDays === 0) {
+    if (orderDateStr === todayDateStr) {
       dateFormat = 'Today';
-    } else if (diffDays === 1) {
+    } else if (orderDateStr === yesterdayDateStr) {
       dateFormat = 'Yesterday';
-    } else if (diffDays < 7) {
-      const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      dateFormat = weekdays[istDate.getDay()];
     } else {
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const day = istDate.getDate();
-      const month = months[istDate.getMonth()];
-      const year = istDate.getFullYear();
-      dateFormat = diffDays > 365 ? `${day} ${month} ${year}` : `${day} ${month}`;
+      // Calculate days difference for other dates
+      const diffTime = nowIST.getTime() - istDate.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+      
+      if (diffDays < 7) {
+        const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        dateFormat = weekdays[istDate.getDay()];
+      } else {
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const day = istDate.getDate();
+        const month = months[istDate.getMonth()];
+        const year = istDate.getFullYear();
+        dateFormat = diffDays > 365 ? `${day} ${month} ${year}` : `${day} ${month}`;
+      }
     }
     
     const result = `${dateFormat} at ${timeFormat}`;
@@ -167,6 +182,62 @@ export const generateTokenNumber = () => {
 export const isValidEmail = (email) => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(email);
+};
+
+// Validate SECE college email (for customer role)
+export const isValidCollegeEmail = (email) => {
+  const collegeEmailRegex = /^[a-zA-Z0-9._%+-]+@sece\.ac\.in$/;
+  return collegeEmailRegex.test(email);
+};
+
+// Extract name from college email
+// Example: yaswanthsaran.sundarp2022ai-ds@sece.ac.in -> Yaswanthsaran Sundarp
+export const extractNameFromCollegeEmail = (email) => {
+  if (!isValidCollegeEmail(email)) {
+    return null;
+  }
+  
+  try {
+    // Extract part before @sece.ac.in
+    const localPart = email.split('@')[0];
+    
+    // Remove year and department info (e.g., 2022ai-ds)
+    // Pattern: remove 4-digit year followed by department code
+    const namePart = localPart.replace(/[0-9]{4}[a-z-]*$/g, '');
+    
+    // Replace dots with spaces and capitalize first letters
+    const cleanedName = namePart
+      .replace(/\./g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(' ');
+    
+    // If name is empty after processing, return a default
+    return cleanedName || 'Student User';
+  } catch (error) {
+    console.warn('Error extracting name from email:', error);
+    return 'Student User';
+  }
+};
+
+// Validate username based on role
+export const validateUsernameByRole = (username, role) => {
+  switch (role) {
+    case 'admin':
+      return username === 'admin';
+    case 'cashier':
+      return ['cashier1', 'cashier2'].includes(username);
+    case 'customer':
+      // For customers, accept college email format or legacy usernames
+      return isValidCollegeEmail(username) || /^[a-zA-Z0-9_]+$/.test(username);
+    case 'staff':
+      // For staff, allow existing format
+      return /^[a-zA-Z0-9_]+$/.test(username);
+    default:
+      return true; // Allow other roles for backward compatibility
+  }
 };
 
 // Validate student ID
